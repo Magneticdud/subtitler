@@ -209,8 +209,9 @@ def transcribe_chunk(
                 time.sleep(wait)
 
             elif resp.status_code in (500, 502, 503):
-                print(f"   ⚠️  Errore server {resp.status_code}, ritento ({attempt}/{MAX_RETRIES})")
-                time.sleep(RETRY_DELAY)
+                wait = RETRY_DELAY * (2 ** (attempt - 1))
+                print(f"   ⚠️  Errore server {resp.status_code}, attendo {wait}s (tentativo {attempt}/{MAX_RETRIES})")
+                time.sleep(wait)
 
             elif resp.status_code == 401:
                 print(f"   ❌ API key non valida (401). Verifica OPENROUTER_API_KEY.")
@@ -227,12 +228,13 @@ def transcribe_chunk(
                 break
 
         except requests.exceptions.Timeout:
-            print(f"   ⚠️  Timeout, ritento ({attempt}/{MAX_RETRIES})")
-            time.sleep(RETRY_DELAY)
+            wait = RETRY_DELAY * (2 ** (attempt - 1))
+            print(f"   ⚠️  Timeout, attendo {wait}s (tentativo {attempt}/{MAX_RETRIES})")
+            time.sleep(wait)
         except requests.exceptions.RequestException as e:
-            last_error = str(e)
-            print(f"   ⚠️  Errore rete: {e}, ritento ({attempt}/{MAX_RETRIES})")
-            time.sleep(RETRY_DELAY)
+            wait = RETRY_DELAY * (2 ** (attempt - 1))
+            print(f"   ⚠️  Errore rete: {e}, attendo {wait}s (tentativo {attempt}/{MAX_RETRIES})")
+            time.sleep(wait)
 
     if last_error:
         print(f"   ❌ Fallito dopo {MAX_RETRIES} tentativi: {last_error}")
