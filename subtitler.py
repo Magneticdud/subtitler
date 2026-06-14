@@ -35,6 +35,7 @@ import argparse
 import base64
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -243,10 +244,16 @@ def transcribe_all_chunks(
     api_key: str,
     model: str = DEFAULT_MODEL,
     language: str = DEFAULT_LANGUAGE,
+    partial_output: str | None = None,
 ) -> list[tuple[str, float, float]]:
     """
     Trascrive tutti i chunk audio e restituisce una lista di
     (testo, inizio_sec, fine_sec).
+
+    Se partial_output è specificato, dopo ogni chunk trascritto
+    con successo salva un SRT parziale. Così se un chunk successivo
+    fallisce o il processo viene interrotto, i chunk già fatti
+    non vanno persi.
     """
     results: list[tuple[str, float, float]] = []
     total = len(chunks)
@@ -262,6 +269,11 @@ def transcribe_all_chunks(
         else:
             # Chunk senza testo rilevato — lo segnaliamo ma non blocchiamo
             print(f"   🔇 nessun testo rilevato in questo chunk")
+
+        # Salva progresso parziale dopo ogni chunk
+        if partial_output and results:
+            partial = merge_overlapping_transcriptions(results)
+            generate_srt(partial, partial_output, silent=True)
 
         # Pausa tra chunk per rispettare i rate limit
         if i < total:
@@ -351,10 +363,12 @@ def format_srt_timestamp(total_seconds: float) -> str:
 def generate_srt(
     transcriptions: list[tuple[str, float, float]],
     output_path: str,
+    silent: bool = False,
 ) -> None:
     """
     Genera un file SRT dai risultati della trascrizione.
     Ogni chunk diventa un blocco di sottotitoli.
+    Se silent=True non stampa nulla (usato per i salvataggi parziali).
     """
     blocks = []
     for i, (text, start, end) in enumerate(transcriptions, 1):
@@ -366,8 +380,9 @@ def generate_srt(
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(content)
 
-    print(f"\n📄 SRT generato: {output_path}")
-    print(f"   {len(blocks)} blocchi di sottotitoli")
+    if not silent:
+        print(f"\n📄 SRT generato: {output_path}")
+        print(f"   {len(blocks)} blocchi di sottotitoli")
 
 
 # ─── main ────────────────────────────────────────────────────────────────────
@@ -435,6 +450,15 @@ def main():
     else:
         output_path = str(Path(args.video).with_suffix(".srt"))
 
+    # File parziale: salvato dopo ogni chunk, cancellato a fine esecuzione
+    partial_output = output_path + ".partial"
+
+    # Signal handler: su Ctrl+C avvisa che il parziale è già salvato
+    def _on_interrupt(_sig, _frame):
+        print(f"\n⚠️  Interrotto! SRT parziale salvato in: {partial_output}")
+        sys.exit(1)
+    signal.signal(signal.SIGINT, _on_interrupt)
+
     # Directory temporanea per i file audio
     tmpdir = tempfile.mkdtemp(prefix="subtitler_")
     print(f"📁 Directory temporanea: {tmpdir}")
@@ -449,11 +473,12 @@ def main():
             print("❌ Nessun chunk generato")
             sys.exit(1)
 
-        # 3. Trascrivi tutti i chunk
+        # 3. Trascrivi tutti i chunk (salva progresso parziale dopo ognuno)
         print(f"\n🤖 Trascrizione con modello: {args.model}")
         print(f"   Lingua: {args.language}")
         raw_transcriptions = transcribe_all_chunks(
-            chunks, api_key, model=args.model, language=args.language
+            chunks, api_key, model=args.model, language=args.language,
+            partial_output=partial_output,
         )
 
         if not raw_transcriptions:
@@ -468,17 +493,25 @@ def main():
             print("\n❌ Nessun blocco dopo il merge.")
             sys.exit(1)
 
-        # 5. Genera SRT
+        # 5. Genera SRT finale
         generate_srt(transcriptions, output_path)
 
     except subprocess.CalledProcessError as e:
         print(f"\n❌ Errore con ffmpeg/ffprobe: {e}")
         if e.stderr:
             print(f"   {e.stderr.decode()[:500]}")
+        if os.path.exists(partial_output):
+            print(f"💾 SRT parziale disponibile: {partial_output}")
         sys.exit(1)
     except Exception as e:
         print(f"\n❌ Errore imprevisto: {e}")
+        if os.path.exists(partial_output):
+            print(f"💾 SRT parziale disponibile: {partial_output}")
         sys.exit(1)
+    else:
+        # Successo: rimuovi il file parziale
+        if os.path.exists(partial_output):
+            os.unlink(partial_output)
     finally:
         if not args.keep_audio:
             shutil.rmtree(tmpdir, ignore_errors=True)
