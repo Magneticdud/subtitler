@@ -258,13 +258,23 @@ def main():
         action="store_true",
         help="Rinumera soltanto i blocchi SRT, senza splittare (utile dopo modifiche manuali)",
     )
+    parser.add_argument(
+        "--in-place",
+        action="store_true",
+        help="Sovrascrivi il file di input invece di crearne uno nuovo",
+    )
     args = parser.parse_args()
 
     if not Path(args.input).is_file():
         print(f"❌ File non trovato: {args.input}")
         sys.exit(1)
 
-    output = args.output or str(Path(args.input).with_suffix("")) + "-split.srt"
+    if args.in_place:
+        output = args.input
+    elif args.output:
+        output = args.output
+    else:
+        output = str(Path(args.input).with_suffix("")) + "-split.srt"
     process_srt(args.input, output, args.max_duration, renumber_only=args.renumber_only)
 
 
