@@ -247,6 +247,8 @@ def transcribe_all_chunks(
     model: str = DEFAULT_MODEL,
     language: str = DEFAULT_LANGUAGE,
     partial_output: str | None = None,
+    resume_from: int = 1,
+    existing_blocks: list[tuple[str, float, float]] | None = None,
 ) -> list[tuple[str, float, float]]:
     """
     Trascrive tutti i chunk audio e restituisce una lista di
@@ -256,12 +258,23 @@ def transcribe_all_chunks(
     con successo salva un SRT parziale. Così se un chunk successivo
     fallisce o il processo viene interrotto, i chunk già fatti
     non vanno persi.
+
+    Se resume_from > 1, salta i primi (resume_from - 1) chunk.
+    Se existing_blocks è fornito, li antepone al partial SRT
+    (usato per la modalità --resume).
     """
     results: list[tuple[str, float, float]] = []
     total = len(chunks)
+    skipped = 0
 
     for i, (chunk_path, start, end) in enumerate(chunks, 1):
         chunk_name = Path(chunk_path).name
+
+        if i < resume_from:
+            skipped += 1
+            print(f"\n⏭️  [{i}/{total}] Saltato chunk {chunk_name} (già trascritto)")
+            continue
+
         print(f"\n🎤 [{i}/{total}] Trascrizione chunk {chunk_name} ({start:.0f}s–{end:.0f}s)")
 
         text = transcribe_chunk(chunk_path, api_key, model=model, language=language)
@@ -275,11 +288,16 @@ def transcribe_all_chunks(
         # Salva progresso parziale dopo ogni chunk
         if partial_output and results:
             partial = merge_overlapping_transcriptions(results)
+            if existing_blocks:
+                partial = list(existing_blocks) + partial
             generate_srt(partial, partial_output, silent=True)
 
         # Pausa tra chunk per rispettare i rate limit
         if i < total:
             time.sleep(INTER_CHUNK_DELAY)
+
+    if skipped > 0:
+        print(f"\n⏭️  {skipped} chunk saltati, {len(results)} nuovi chunk trascritti")
 
     return results
 
@@ -390,6 +408,41 @@ def generate_srt(
 # ─── main ────────────────────────────────────────────────────────────────────
 
 
+def _parse_partial_srt(path: str) -> list[tuple[str, float, float]]:
+    """
+    Legge un file SRT (es. il .partial) e restituisce blocchi
+    nel formato (testo, start_sec, end_sec) — lo stesso di
+    merge_overlapping_transcriptions.
+    """
+    import re
+    with open(path, "r", encoding="utf-8") as f:
+        raw = f.read()
+
+    raw = raw.replace("\r\n", "\n")
+    pattern = re.compile(
+        r"\d+\n"
+        r"(\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2},\d{3})\n"
+        r"((?:.+\n?)+?)(?=\n\d+\n|\n*$)",
+        re.MULTILINE,
+    )
+
+    blocks: list[tuple[str, float, float]] = []
+    for m in pattern.finditer(raw):
+        start_s = _srt_to_seconds(m.group(1))
+        end_s = _srt_to_seconds(m.group(2))
+        text = m.group(3).strip()
+        if text:
+            blocks.append((text, start_s, end_s))
+    return blocks
+
+
+def _srt_to_seconds(ts: str) -> float:
+    """Converte HH:MM:SS,mmm in secondi float."""
+    h, m, rest = ts.split(":")
+    s, ms = rest.split(",")
+    return int(h) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Estrae audio da un video, trascrive via OpenRouter STT e genera un file SRT.",
@@ -421,6 +474,13 @@ def main():
         type=int,
         default=DEFAULT_OVERLAP_SECONDS,
         help=f"Secondi di overlap tra chunk consecutivi per evitare parole troncate (default: {DEFAULT_OVERLAP_SECONDS}, 0 per disabilitare)",
+    )
+    parser.add_argument(
+        "--resume",
+        type=int,
+        default=1,
+        metavar="N",
+        help="Riprendi la trascrizione dal chunk N (1-based). Usa il file .partial esistente.",
     )
     parser.add_argument(
         "--keep-audio",
@@ -461,6 +521,16 @@ def main():
         sys.exit(1)
     signal.signal(signal.SIGINT, _on_interrupt)
 
+    # Carica blocchi esistenti se --resume
+    existing_blocks: list[tuple[str, float, float]] = []
+    if args.resume > 1:
+        if not os.path.exists(partial_output):
+            print(f"❌ File parziale {partial_output} non trovato. Impossibile riprendere.")
+            print("   Esegui prima senza --resume per creare il partial.")
+            sys.exit(1)
+        existing_blocks = _parse_partial_srt(partial_output)
+        print(f"📂 Ripresa da chunk {args.resume}: {len(existing_blocks)} blocchi già presenti in .partial")
+
     # Directory temporanea per i file audio
     tmpdir = tempfile.mkdtemp(prefix="subtitler_")
     print(f"📁 Directory temporanea: {tmpdir}")
@@ -475,21 +545,35 @@ def main():
             print("❌ Nessun chunk generato")
             sys.exit(1)
 
-        # 3. Trascrivi tutti i chunk (salva progresso parziale dopo ognuno)
+        # Validazione resume
+        if args.resume > len(chunks):
+            print(f"❌ --resume {args.resume} supera il numero di chunk ({len(chunks)})")
+            sys.exit(1)
+
+        # 3. Trascrivi i chunk (salva progresso parziale dopo ognuno)
         print(f"\n🤖 Trascrizione con modello: {args.model}")
         print(f"   Lingua: {args.language}")
         raw_transcriptions = transcribe_all_chunks(
             chunks, api_key, model=args.model, language=args.language,
             partial_output=partial_output,
+            resume_from=args.resume,
+            existing_blocks=existing_blocks,
         )
 
-        if not raw_transcriptions:
-            print("\n❌ Nessuna trascrizione prodotta. Controlla la API key e il video.")
-            sys.exit(1)
-
         # 4. Unisci i chunk sovrapposti (deduplica testo, sistema timestamp)
-        transcriptions = merge_overlapping_transcriptions(raw_transcriptions)
-        print(f"🔗 Chunk uniti: {len(raw_transcriptions)} → {len(transcriptions)} blocchi SRT")
+        new_merged = merge_overlapping_transcriptions(raw_transcriptions)
+
+        # Se stiamo riprendendo, assicura timestamp monotòni tra
+        # l'ultimo blocco esistente e il primo nuovo blocco.
+        if existing_blocks and new_merged:
+            last_end = existing_blocks[-1][2]
+            first_new = new_merged[0]
+            if first_new[1] < last_end:
+                new_merged[0] = (first_new[0], last_end + 0.001, first_new[2])
+
+        transcriptions = existing_blocks + new_merged
+        total_raw = len(existing_blocks) + len(raw_transcriptions)
+        print(f"🔗 Chunk uniti: {total_raw} raw → {len(transcriptions)} blocchi SRT")
 
         if not transcriptions:
             print("\n❌ Nessun blocco dopo il merge.")
