@@ -1,0 +1,121 @@
+# Subtitler 🎬
+
+Genera sottotitoli `.srt` da file video usando l'API speech-to-text di [OpenRouter](https://openrouter.ai) con il modello **Qwen3-ASR Flash**.
+
+Perfetto per video di recite scolastiche, conferenze, lezioni — specialmente in italiano e in ambienti con audio non perfetto.
+
+## ✨ Caratteristiche
+
+- Estrae l'audio dal video con **ffmpeg** (WAV 16kHz mono)
+- Divide l'audio in chunk configurabili (default 45s) per gestire video lunghi
+- Trascrive tramite **OpenRouter STT API** (modello predefinito: `qwen/qwen3-asr-flash-2026-02-10`)
+- Genera sottotitoli in formato **SRT** con timestamp precisi
+- Retry automatico su errori di rete e rate limiting
+- Supporto per qualsiasi lingua (codice ISO-639-1)
+- Pulizia automatica dei file temporanei
+
+## 📋 Requisiti
+
+- **Python 3.10+**
+- **ffmpeg** installato nel sistema
+- **API key OpenRouter** ("gratuita" se paghi 10 dollari, [registrati qui](https://openrouter.ai))
+
+## 🚀 Installazione
+
+```bash
+# Clona il repository
+git clone https://github.com/Magneticdud/subtitler.git
+cd subtitler
+
+# Crea e attiva il virtual environment
+python3 -m venv venv
+source venv/bin/activate
+
+# Installa le dipendenze
+pip install -r requirements.txt
+```
+
+## 🔑 Configurazione
+
+Imposta la tua API key OpenRouter come variabile d'ambiente:
+
+```bash
+export OPENROUTER_API_KEY='sk-or-v1-...'
+```
+
+Oppure crea un file `.env` (verrà caricato automaticamente):
+
+```bash
+cp .env.example .env
+# Modifica .env con la tua chiave API reale
+```
+
+## 🎯 Uso base
+
+```bash
+python3 subtitler.py recita_scolastica.mp4
+```
+
+Genera `recita_scolastica.srt` nella stessa directory.
+
+## ⚙️ Opzioni
+
+```
+python3 subtitler.py video.mp4 [opzioni]
+
+Opzioni:
+  -o, --output PATH        File SRT di output (default: stesso nome del video)
+  --model MODEL_ID         Modello STT OpenRouter (default: qwen/qwen3-asr-flash-2026-02-10)
+  --language CODE          Codice lingua ISO-639-1 (default: it)
+  --chunk-duration SECONDI Durata chunk audio in secondi (default: 45)
+  --keep-audio             Conserva i file audio temporanei (per debug)
+```
+
+### Esempi
+
+```bash
+# Video in inglese, chunk da 30 secondi
+python3 subtitler.py lecture.mp4 --language en --chunk-duration 30
+
+# Output personalizzato e modello diverso
+python3 subtitler.py film.mp4 -o film_subtitles.srt --model mistralai/voxtral-mini-transcribe
+
+# Conserva i file audio per ispezione
+python3 subtitler.py recita.mp4 --keep-audio
+```
+
+## 🤖 Modelli disponibili
+
+Per vedere tutti i modelli STT disponibili su OpenRouter:
+
+```bash
+curl "https://openrouter.ai/api/v1/models?output_modalities=transcription"
+```
+
+| Modello | ID | Note |
+|---------|-----|------|
+| Qwen3 ASR Flash | `qwen/qwen3-asr-flash-2026-02-10` | Eccellente in ambienti rumorosi, 52 lingue |
+| Mistral Voxtral Mini | `mistralai/voxtral-mini-transcribe` | Open-weights, ottimo per privacy |
+| NVIDIA Parakeet | `nvidia/parakeet-tdt-0.6b-v3` | Alta efficienza |
+| Google Chirp 3 | `google/chirp-3` | Buona qualità generale |
+| Microsoft MAI Transcribe | `microsoft/mai-transcribe-1.5` | Qualità enterprise |
+
+## 🔧 Come funziona
+
+1. **Estrazione audio** — ffmpeg converte il video in WAV 16kHz mono (formato ottimale STT)
+2. **Divisione in chunk** — l'audio viene diviso in segmenti (default 45s) per:
+   - Rispettare il timeout API di 60s
+   - Ottenere timestamp SRT precisi (l'API non restituisce timestamp)
+3. **Trascrizione** — ogni chunk viene inviato all'API OpenRouter STT
+4. **Generazione SRT** — il testo viene assemblato in blocchi SRT con timestamp
+
+## 📄 Licenza
+
+GNU General Public License v3.0 — vedi [LICENSE](LICENSE).
+
+## 💡 Suggerimenti per risultati migliori
+
+- **Audio di qualità**: più la fonte è pulita, migliore è la trascrizione
+- **Lingua corretta**: specifica sempre `--language` per la lingua del video
+- **Chunk più piccoli**: per dialoghi veloci, prova `--chunk-duration 25`
+- **Prova più modelli**: ogni modello ha punti di forza diversi, testane 2-3 sul tuo video
