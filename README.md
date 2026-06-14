@@ -7,7 +7,7 @@ Perfetto per video di recite scolastiche, conferenze, lezioni — specialmente i
 ## ✨ Caratteristiche
 
 - Estrae l'audio dal video con **ffmpeg** (WAV 16kHz mono)
-- Divide l'audio in chunk configurabili (default 45s) per gestire video lunghi
+- Divide l'audio in chunk configurabili (default 15s) per gestire video lunghi
 - Trascrive tramite **OpenRouter STT API** (modello predefinito: `qwen/qwen3-asr-flash-2026-02-10`)
 - Genera sottotitoli in formato **SRT** con timestamp precisi
 - Retry automatico su errori di rete e rate limiting
@@ -67,7 +67,7 @@ Opzioni:
   -o, --output PATH        File SRT di output (default: stesso nome del video)
   --model MODEL_ID         Modello STT OpenRouter (default: qwen/qwen3-asr-flash-2026-02-10)
   --language CODE          Codice lingua ISO-639-1 (default: it)
-  --chunk-duration SECONDI Durata chunk audio in secondi (default: 45)
+  --chunk-duration SECONDI Durata chunk audio in secondi (default: 15)
   --overlap SECONDI        Secondi di overlap tra chunk per evitare parole troncate (default: 2)
   --resume N               Riprendi la trascrizione dal chunk N, usando il file .partial esistente
   --dry-run                Mostra chunk e costo stimato senza inviare richieste API
@@ -115,9 +115,19 @@ curl "https://openrouter.ai/api/v1/models?output_modalities=transcription"
 ## 🔧 Come funziona
 
 1. **Estrazione audio** — ffmpeg converte il video in WAV 16kHz mono (formato ottimale STT)
-2. **Divisione in chunk** — l'audio viene diviso in segmenti (default 45s) per:
+2. **Divisione in chunk** — l'audio viene diviso in segmenti (default 15s) per:
    - Rispettare il timeout API di 60s
    - Ottenere timestamp SRT precisi (l'API non restituisce timestamp)
+
+   ⚠️ **Perché 15 secondi e non 50?** L'API OpenRouter non restituisce
+   timestamp a livello di parola — solo il testo. I timestamp SRT vengono
+   quindi calcolati in base ai confini del chunk: ogni chunk diventa un
+   sottotitolo che inizia all'inizio del chunk e finisce alla fine.
+   Con chunk da 50s, se ci sono 40 secondi di silenzio all'inizio del chunk,
+   il sottotitolo appare 40 secondi prima che qualcuno parli. Con 15s l'errore
+   massimo è molto più contenuto. Puoi aumentare `--chunk-duration` per video
+   con parlato continuo (es. conferenze) e diminuirlo per video con molte pause
+   (es. recite).
 3. **Trascrizione** — ogni chunk viene inviato all'API OpenRouter STT
 4. **Generazione SRT** — il testo viene assemblato in blocchi SRT con timestamp
 
@@ -195,5 +205,5 @@ GNU General Public License v3.0 — vedi [LICENSE](LICENSE).
 
 - **Audio di qualità**: più la fonte è pulita, migliore è la trascrizione
 - **Lingua corretta**: specifica sempre `--language` per la lingua del video
-- **Chunk più piccoli**: per dialoghi veloci, prova `--chunk-duration 25`
+- **Chunk più piccoli**: per audio con molte pause (recite teatrali), usa chunk da 10–15s per timestamp più precisi
 - **Prova più modelli**: ogni modello ha punti di forza diversi, testane 2-3 sul tuo video
