@@ -68,6 +68,8 @@ Opzioni:
   --model MODEL_ID         Modello STT OpenRouter (default: qwen/qwen3-asr-flash-2026-02-10)
   --language CODE          Codice lingua ISO-639-1 (default: it)
   --chunk-duration SECONDI Durata chunk audio in secondi (default: 45)
+  --overlap SECONDI        Secondi di overlap tra chunk per evitare parole troncate (default: 2)
+  --resume N               Riprendi la trascrizione dal chunk N, usando il file .partial esistente
   --keep-audio             Conserva i file audio temporanei (per debug)
 ```
 
@@ -79,6 +81,12 @@ python3 subtitler.py lecture.mp4 --language en --chunk-duration 30
 
 # Output personalizzato e modello diverso
 python3 subtitler.py film.mp4 -o film_subtitles.srt --model mistralai/voxtral-mini-transcribe
+
+# Overlap più aggressivo per audio difficile (5s invece di 2s)
+python3 subtitler.py recita.mp4 --overlap 5
+
+# Riprendi dal chunk 7 dopo un'interruzione (usa il file .srt.partial)
+python3 subtitler.py recita.mp4 --resume 7
 
 # Conserva i file audio per ispezione
 python3 subtitler.py recita.mp4 --keep-audio
