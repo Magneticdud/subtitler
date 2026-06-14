@@ -53,6 +53,7 @@ except ImportError:
 # ─── configurazione ──────────────────────────────────────────────────────────
 
 OPENROUTER_STT_URL = "https://openrouter.ai/api/v1/audio/transcriptions"
+OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 DEFAULT_MODEL = "qwen/qwen3-asr-flash-2026-02-10"
 DEFAULT_LANGUAGE = "it"  # italiano
 DEFAULT_CHUNK_SECONDS = 45  # secondi per chunk audio (max upstream: 60s)
@@ -443,6 +444,78 @@ def _srt_to_seconds(ts: str) -> float:
     return int(h) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000
 
 
+# ─── dry-run ───────────────────────────────────────────────────────────────
+
+
+def _get_model_pricing(model: str, api_key: str) -> dict | None:
+    """
+    Interroga l'API OpenRouter per ottenere i prezzi del modello.
+    Restituisce un dict con 'per_second' e 'per_token' o None se fallisce.
+    """
+    try:
+        url = f"{OPENROUTER_MODELS_URL}/{model}"
+        headers = {"Authorization": f"Bearer {api_key}"}
+        resp = requests.get(url, headers=headers, timeout=10)
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+        pricing = data.get("pricing", {})
+        # I modelli STT possono avere pricing per secondo o per token
+        result: dict = {}
+        if "input" in pricing:
+            # Pricing per token (nuovi modelli)
+            result["per_token_input"] = float(pricing["input"])
+            result["per_token_output"] = float(pricing.get("output", pricing["input"]))
+        # Alcuni modelli hanno pricing flat per secondo nell'endpoint STT
+        # Cerchiamo nei metadata
+        per_second = pricing.get("per_second")
+        if per_second:
+            result["per_second"] = float(per_second)
+        return result if result else None
+    except Exception:
+        return None
+
+
+def _dry_run_info(
+    chunks: list[tuple[str, float, float]],
+    model: str,
+    api_key: str,
+) -> None:
+    """Stampa informazioni sul dry-run: chunk e costo stimato."""
+    total_audio_seconds = sum(end - start for _, start, end in chunks)
+    print(f"\n📊 DRY RUN — nessuna richiesta di trascrizione verrà inviata")
+    print(f"   Modello: {model}")
+    print(f"   Chunk totali: {len(chunks)}")
+    print(f"   Audio totale: {total_audio_seconds:.0f}s ({total_audio_seconds / 60:.1f} min)")
+    print()
+
+    # Dettaglio chunk
+    print("   Dettaglio chunk:")
+    for i, (path, start, end) in enumerate(chunks, 1):
+        dur = end - start
+        print(f"     {i:3d}.  {start:7.1f}s → {end:7.1f}s  ({dur:.0f}s)")
+
+    # Stima costo
+    pricing = _get_model_pricing(model, api_key)
+    if pricing:
+        if "per_second" in pricing:
+            est = total_audio_seconds * pricing["per_second"]
+            print(f"\n   💰 Costo stimato: ~${est:.4f} ({pricing['per_second']:.6f} $/s × {total_audio_seconds:.0f}s)")
+        elif "per_token_input" in pricing:
+            # Stima molto approssimativa: ~20 token al secondo per l'audio
+            est_tokens = total_audio_seconds * 20
+            est_input = est_tokens * pricing["per_token_input"]
+            est_output = est_tokens * 0.25 * pricing["per_token_output"]
+            est = est_input + est_output
+            print(f"\n   💰 Costo stimato: ~${est:.4f}")
+            print(f"      (stima ~{est_tokens:.0f} token input, pricing ${pricing['per_token_input']:.8f}/token)")
+    else:
+        print(f"\n   💰 Costo: impossibile stimare (modello non trovato o pricing non disponibile)")
+        print(f"      Controlla https://openrouter.ai/models per i prezzi aggiornati.")
+
+    print()
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Estrae audio da un video, trascrive via OpenRouter STT e genera un file SRT.",
@@ -481,6 +554,11 @@ def main():
         default=1,
         metavar="N",
         help="Riprendi la trascrizione dal chunk N (1-based). Usa il file .partial esistente.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Mostra quanti chunk verranno creati e il costo stimato, senza trascrivere",
     )
     parser.add_argument(
         "--keep-audio",
@@ -544,6 +622,11 @@ def main():
         if not chunks:
             print("❌ Nessun chunk generato")
             sys.exit(1)
+
+        # Dry-run: mostra info e esci senza trascrivere
+        if args.dry_run:
+            _dry_run_info(chunks, args.model, api_key)
+            sys.exit(0)
 
         # Validazione resume
         if args.resume > len(chunks):
