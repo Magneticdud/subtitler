@@ -60,6 +60,8 @@ MAX_RETRIES = 3
 RETRY_DELAY = 3  # secondi tra un retry e l'altro
 HTTP_TIMEOUT = 65  # timeout HTTP (upstream provider: 60s)
 INTER_CHUNK_DELAY = 1.5  # pausa tra chunk per evitare rate limit
+HTTP_REFERER = "https://github.com/Magneticdud/subtitler.git"
+X_TITLE = "Subtitler"
 
 # ─── funzioni audio ──────────────────────────────────────────────────────────
 
@@ -180,6 +182,8 @@ def transcribe_chunk(
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
+        "HTTP-Referer": HTTP_REFERER,
+        "X-Title": X_TITLE,
     }
 
     last_error = None
