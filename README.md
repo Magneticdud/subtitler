@@ -70,6 +70,7 @@ Opzioni:
   --chunk-duration SECONDI Durata chunk audio in secondi (default: 45)
   --overlap SECONDI        Secondi di overlap tra chunk per evitare parole troncate (default: 2)
   --resume N               Riprendi la trascrizione dal chunk N, usando il file .partial esistente
+  --dry-run                Mostra chunk e costo stimato senza inviare richieste API
   --keep-audio             Conserva i file audio temporanei (per debug)
 ```
 
@@ -87,6 +88,9 @@ python3 subtitler.py recita.mp4 --overlap 5
 
 # Riprendi dal chunk 7 dopo un'interruzione (usa il file .srt.partial)
 python3 subtitler.py recita.mp4 --resume 7
+
+# Prima di trascrivere, verifica quanti chunk e il costo stimato
+python3 subtitler.py recita.mp4 --dry-run
 
 # Conserva i file audio per ispezione
 python3 subtitler.py recita.mp4 --keep-audio
