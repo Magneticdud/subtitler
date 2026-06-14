@@ -183,7 +183,7 @@ def split_block(block: dict, max_duration: float) -> list[dict]:
     return sub_blocks
 
 
-def process_srt(input_path: str, output_path: str, max_duration: float) -> None:
+def process_srt(input_path: str, output_path: str, max_duration: float, renumber_only: bool = False) -> None:
     """Legge, processa e scrive il file SRT."""
     with open(input_path, "r", encoding="utf-8") as f:
         raw = f.read()
@@ -197,19 +197,26 @@ def process_srt(input_path: str, output_path: str, max_duration: float) -> None:
         sys.exit(1)
 
     original_count = len(blocks)
-    split_count = 0
 
-    # Processa ogni blocco
-    new_blocks = []
-    for block in blocks:
-        parts = split_block(block, max_duration)
-        if len(parts) > 1:
-            split_count += 1
-        new_blocks.extend(parts)
+    if renumber_only:
+        # Salta lo splitting, rinumera e basta
+        for i, block in enumerate(blocks, 1):
+            block["index"] = i
+        new_blocks = blocks
+        split_count = 0
+    else:
+        # Processa ogni blocco (splitta se necessario)
+        split_count = 0
+        new_blocks = []
+        for block in blocks:
+            parts = split_block(block, max_duration)
+            if len(parts) > 1:
+                split_count += 1
+            new_blocks.extend(parts)
 
-    # Rinumerazione
-    for i, block in enumerate(new_blocks, 1):
-        block["index"] = i
+        # Rinumerazione
+        for i, block in enumerate(new_blocks, 1):
+            block["index"] = i
 
     # Scrivi output
     output_lines = []
@@ -223,7 +230,9 @@ def process_srt(input_path: str, output_path: str, max_duration: float) -> None:
         f.write("\n".join(output_lines) + "\n")
 
     print(f"📄 {original_count} blocchi → {len(new_blocks)} blocchi")
-    if split_count > 0:
+    if renumber_only:
+        print(f"🔢 Rinumerazione completata")
+    elif split_count > 0:
         print(f"✂️  {split_count} blocchi splittati (max {max_duration}s)")
     print(f"✅ Salvato: {output_path}")
 
@@ -244,6 +253,11 @@ def main():
         default=10.0,
         help="Durata massima in secondi per blocco (default: 10)",
     )
+    parser.add_argument(
+        "--renumber-only",
+        action="store_true",
+        help="Rinumera soltanto i blocchi SRT, senza splittare (utile dopo modifiche manuali)",
+    )
     args = parser.parse_args()
 
     if not Path(args.input).is_file():
@@ -251,7 +265,7 @@ def main():
         sys.exit(1)
 
     output = args.output or str(Path(args.input).with_suffix("")) + "-split.srt"
-    process_srt(args.input, output, args.max_duration)
+    process_srt(args.input, output, args.max_duration, renumber_only=args.renumber_only)
 
 
 if __name__ == "__main__":
