@@ -109,6 +109,41 @@ curl "https://openrouter.ai/api/v1/models?output_modalities=transcription"
 3. **Trascrizione** — ogni chunk viene inviato all'API OpenRouter STT
 4. **Generazione SRT** — il testo viene assemblato in blocchi SRT con timestamp
 
+## ✂️ Post-processing: srt-splitter
+
+Dopo la trascrizione, i blocchi SRT potrebbero essere troppo lunghi (es. 48 secondi di testo in un blocco solo). `srt-splitter.py` li divide automaticamente ai confini di frase.
+
+### Uso base
+
+```bash
+# Splitta i blocchi più lunghi di 10 secondi
+python3 srt-splitter.py sottotitoli.srt
+
+# Sovrascrivi il file originale
+python3 srt-splitter.py sottotitoli.srt --in-place
+
+# Solo rinumerazione (dopo modifiche manuali)
+python3 srt-splitter.py sottotitoli.srt --renumber-only --in-place
+```
+
+### Opzioni
+
+```
+python3 srt-splitter.py input.srt [opzioni]
+
+Opzioni:
+  -o, --output PATH        File SRT di output (default: input-split.srt)
+  --max-duration SECONDI   Durata massima per blocco (default: 10)
+  --renumber-only          Rinumerazione senza splitting
+  --in-place               Sovrascrivi il file di input
+```
+
+### Algoritmo di splitting
+
+1. **Fine frase**: taglia su `. ! ?` seguiti da spazio e maiuscola
+2. **Clausole**: se non trova confini di frase, taglia su `, ;`
+3. **Niente tagli a metà**: se non trova confini puliti, lascia il blocco intatto
+
 ## 📄 Licenza
 
 GNU General Public License v3.0 — vedi [LICENSE](LICENSE).
