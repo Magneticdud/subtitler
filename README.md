@@ -183,6 +183,10 @@ Opzioni:
   --burn              Hard burn: imprime i sottotitoli sul video
 ```
 
+## ⚠️ Compatibilità
+
+Testato esclusivamente su **Linux**. Si dà per scontato che **ffmpeg** sia preinstallato e funzionante nel sistema — tutti gli script (`subtitler.py`, `srt-splitter.py`, `srt-embed.py`) lo richiamano via subprocess.
+
 ## 📄 Licenza
 
 GNU General Public License v3.0 — vedi [LICENSE](LICENSE).
