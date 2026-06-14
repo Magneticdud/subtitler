@@ -156,6 +156,33 @@ Opzioni:
 2. **Clausole**: se non trova confini di frase, taglia su `, ;`
 3. **Niente tagli a metà**: se non trova confini puliti, lascia il blocco intatto
 
+## 🎞️ Embedding: srt-embed
+
+Dopo aver generato e sistemato i sottotitoli, puoi embeddarli direttamente nel video MP4.
+
+### Uso base
+
+```bash
+# Soft subtitles: attivabili/disattivabili dal player, nessuna ricodifica
+python3 srt-embed.py recita.mp4 sottotitoli.srt
+
+# Hard burn: sottotitoli impressi sul video (ricodifica a qualità alta)
+python3 srt-embed.py recita.mp4 sottotitoli.srt --burn
+
+# Output personalizzato
+python3 srt-embed.py recita.mp4 sottotitoli.srt -o recita_con_sub.mp4
+```
+
+### Opzioni
+
+```
+python3 srt-embed.py video.mp4 sottotitoli.srt [opzioni]
+
+Opzioni:
+  -o, --output PATH   File video di output (default: video-subbed.mp4)
+  --burn              Hard burn: imprime i sottotitoli sul video
+```
+
 ## 📄 Licenza
 
 GNU General Public License v3.0 — vedi [LICENSE](LICENSE).
